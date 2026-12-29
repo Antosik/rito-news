@@ -61,6 +61,9 @@ func GetItems(url string, locale string) ([]Entry, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
 		return nil, fmt.Errorf("can't decode response: %w", err)
 	}
+	if response.Incidents == nil || response.Maintenances == nil {
+		return nil, fmt.Errorf("invalid status response: expected incidents and maintenances arrays")
+	}
 
 	return transformRawResponseToEntry(response, locale), nil
 }

@@ -1,31 +1,26 @@
 package serverstatus
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 )
 
 func getLocaleFromRawTranslationEntry(translations []rawTranslationEntry, locale string) string {
-	var (
-		fallback string
-		result   string
-	)
+	locale = strings.ReplaceAll(locale, "-", "_")
+	var fallback string
 
 	for _, translation := range translations {
-		if strings.EqualFold(translation.Locale, locale) ||
-			strings.EqualFold(translation.Locale, strings.ReplaceAll(locale, "-", "_")) {
-			result = translation.Content
-
-			break
+		if strings.TrimSpace(translation.Content) == "" {
+			continue
 		}
-
-		if strings.EqualFold(translation.Locale, "en_US") {
+		translationLocale := strings.ReplaceAll(translation.Locale, "-", "_")
+		if strings.EqualFold(translationLocale, locale) {
+			return translation.Content
+		}
+		if fallback == "" && strings.EqualFold(translationLocale, "en_US") {
 			fallback = translation.Content
 		}
-	}
-
-	if result != "" {
-		return result
 	}
 
 	return fallback
@@ -59,11 +54,15 @@ func transformRawResponseToEntry(status rawResponse, locale string) []Entry {
 	statuses = append(statuses, status.Incidents...)
 	statuses = append(statuses, status.Maintenances...)
 
-	var items []Entry
+	items := make([]Entry, 0, len(statuses))
 
 	for _, entry := range statuses {
 		items = append(items, transformRawEntryToEntry(entry, locale)...)
 	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].Date.Before(items[j].Date)
+	})
 
 	return items
 }

@@ -2,7 +2,6 @@ package val
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/Antosik/rito-news/internal/serverstatus"
@@ -63,10 +62,6 @@ func (client StatusClient) GetItems(locale string) ([]StatusEntry, error) {
 			URL:         client.getLinkForEntry(items[index], locale),
 		}
 	}
-
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].Date.Before(items[j].Date)
-	})
 
 	return results, nil
 }
