@@ -2,6 +2,7 @@ package nextjsnews
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,5 +82,25 @@ func TestEmptyNewsBlade(t *testing.T) {
 	items, err := newsParser(newsPage(`[]`)).GetItems(5)
 	if items == nil || len(items) != 0 || err != nil {
 		t.Fatalf("GetItems = %#v, %v; want non-nil empty slice", items, err)
+	}
+}
+
+func TestNewsTagTitles(t *testing.T) {
+	parser := newsParser(newsPage(`[
+		{"title":"A tagged","action":{"payload":{"url":"/en-us/news/tagged"}},"tags":[
+			{"machineName":"patch_notes","title":"  Notas de la versión "},
+			{"title":"  "},{"title":"Esports"},{"title":"Notas de la versión"},{"title":"Équilibrage"}
+		]},
+		{"title":"B untagged","action":{"payload":{"url":"/en-us/news/untagged"}}}
+	]`))
+	items, err := parser.GetItems(2)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("GetItems: %v, %v", items, err)
+	}
+	if !slices.Equal(items[0].Tags, []string{"Notas de la versión", "Esports", "Équilibrage"}) {
+		t.Errorf("unexpected tags: %v", items[0].Tags)
+	}
+	if tags := items[1].Tags; tags == nil || len(tags) != 0 {
+		t.Errorf("untagged article: %#v", tags)
 	}
 }

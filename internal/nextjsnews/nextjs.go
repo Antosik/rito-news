@@ -25,6 +25,11 @@ type Item struct {
 	URL         string    `json:"url"`
 }
 
+type rawTag struct {
+	Title       string `json:"title"`
+	MachineName string `json:"machineName"`
+}
+
 type rawItem struct {
 	Title  string    `json:"title"`
 	Date   time.Time `json:"publishedAt"`
@@ -48,6 +53,7 @@ type rawItem struct {
 		Description string `json:"description"`
 		MachineName string `json:"machineName"`
 	} `json:"category"`
+	Tags []rawTag `json:"tags"`
 }
 
 type rawDataBladeResponse struct {
@@ -147,7 +153,12 @@ func (parser Parser) transformRawItems(rawItems []rawItem, count int) ([]Item, e
 
 		authors := make([]string, 0)
 		categories := []string{rawItem.Category.Title}
-		tags := make([]string, 0)
+		tags := make([]string, 0, len(rawItem.Tags))
+		for _, tag := range rawItem.Tags {
+			if title := strings.TrimSpace(tag.Title); title != "" {
+				tags = append(tags, title)
+			}
+		}
 
 		items = append(items, Item{
 			UID:         uid,
@@ -156,7 +167,7 @@ func (parser Parser) transformRawItems(rawItems []rawItem, count int) ([]Item, e
 			Date:        rawItem.Date,
 			Description: rawItem.Description.Body,
 			Image:       rawItem.Media.URL,
-			Tags:        tags,
+			Tags:        utils.Unique(tags),
 			Title:       rawItem.Title,
 			URL:         url,
 		})
