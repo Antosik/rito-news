@@ -35,7 +35,7 @@ func Example_VALEsportsNews(locale string, count int) {
 }
 
 func Example_VALServerStatus(region string, locale string) {
-	client := val.StatusClient{Region: "br"}
+	client := val.StatusClient{Region: region}
 
 	entries, err := client.GetItems(locale)
 	if err != nil {
