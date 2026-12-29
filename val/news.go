@@ -15,7 +15,7 @@ type NewsEntry = nextjsnews.Item
 // Source - https://playvalorant.com/en-us/news/
 type NewsClient struct {
 	// Available locales:
-	// en-us, en-gb, de-de, es-es, fr-fr, it-it, pl-pl, ru-ru, tr-tr,
+	// en-us, en-gb, en-au, de-de, es-es, fr-fr, it-it, pl-pl, ru-ru, tr-tr,
 	// es-mx, id-id, ja-jp, ko-kr, pt-br, th-th, vi-vn, zh-tw, ar-ae
 	Locale     string
 	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.

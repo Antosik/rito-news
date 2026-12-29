@@ -17,7 +17,7 @@ type NewsClient struct {
 	// Available locales:
 	// en-us, en-gb, de-de, es-es, fr-fr, it-it, en-pl, pl-pl, el-gr, ro-ro,
 	// hu-hu, cs-cz, es-mx, pt-br, ja-jp, ru-ru, tr-tr, en-au, ko-kr,
-	// en-sg, en-ph, vi-vn, th-th, zh-tw
+	// en-sg, en-ph, vi-vn, th-th, zh-tw, ar-ae, id-id
 	Locale     string
 	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
