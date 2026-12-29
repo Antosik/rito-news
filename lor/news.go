@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Antosik/rito-news/internal/utils"
@@ -78,6 +79,9 @@ func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
 	if err := utils.ReadJSON(client.HTTPClient, req, &response); err != nil {
 		return nil, fmt.Errorf("can't load news: %w", err)
 	}
+	if response.List == nil {
+		return nil, fmt.Errorf("articles response missing list")
+	}
 
 	return response.List[:min(count, len(response.List))], nil
 }
@@ -87,7 +91,11 @@ func (client NewsClient) getLinkForEntry(entry rawNewsEntry) string {
 		return entry.ExternalLink
 	}
 
-	return fmt.Sprintf("https://playruneterra.com/%s/%s/", client.Locale, utils.TrimSlashes(entry.URL.URL))
+	path := utils.TrimSlashes(entry.URL.URL)
+	if prefix, _, ok := strings.Cut(path, "/"); ok && strings.EqualFold(prefix, client.Locale) {
+		return "https://playruneterra.com/" + path + "/"
+	}
+	return fmt.Sprintf("https://playruneterra.com/%s/%s/", client.Locale, path)
 }
 
 func (client NewsClient) GetItems(count int) ([]NewsEntry, error) {
