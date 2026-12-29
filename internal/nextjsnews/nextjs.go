@@ -2,8 +2,11 @@
 package nextjsnews
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/Antosik/rito-news/internal/utils"
 	"github.com/google/uuid"
+	"golang.org/x/net/html"
 )
 
 type Item struct {
@@ -85,20 +89,20 @@ func (parser Parser) loadData() ([]rawItem, error) {
 		parser.Locale,
 	)
 
-	body, err := utils.RunGETHTMLRequest(parser.HTTPClient, url)
+	body, err := utils.OpenHTML(parser.HTTPClient, url)
 	if err != nil {
 		return nil, fmt.Errorf("can't get html content: %w", err)
 	}
 
-	doc, err := utils.ReadHTML(body)
+	defer body.Close()
+
+	content, err := extractNextData(body)
 	if err != nil {
 		return nil, fmt.Errorf("can't read news page content: %w", err)
 	}
 
-	content := doc.Find("#__NEXT_DATA__").Text()
-
 	var response rawDataResponse
-	if err := json.Unmarshal([]byte(content), &response); err != nil {
+	if err := json.Unmarshal(content, &response); err != nil {
 		return nil, fmt.Errorf("can't decode __NEXT_DATA__: %w", err)
 	}
 
@@ -116,6 +120,50 @@ func (parser Parser) loadData() ([]rawItem, error) {
 		return emptyItems, nil
 	}
 	return nil, fmt.Errorf("can't find news items at props.pageProps.page.blades")
+}
+
+func extractNextData(body io.Reader) ([]byte, error) {
+	tokenizer := html.NewTokenizer(body)
+	for {
+		token := tokenizer.Next()
+		if token == html.ErrorToken {
+			if err := tokenizer.Err(); !errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("can't read news page: %w", err)
+			}
+			return nil, fmt.Errorf("can't find __NEXT_DATA__ in news page")
+		}
+		if token != html.StartTagToken || !isNextScript(tokenizer) {
+			continue
+		}
+
+		if tokenizer.Next() != html.TextToken || len(bytes.TrimSpace(tokenizer.Raw())) == 0 {
+			return nil, fmt.Errorf("can't find __NEXT_DATA__ content in news page")
+		}
+		// Raw preserves JSON escapes and is only valid until the next token.
+		content := bytes.Clone(tokenizer.Raw())
+		if tokenizer.Next() != html.EndTagToken {
+			if err := tokenizer.Err(); err != nil {
+				return nil, fmt.Errorf("unterminated __NEXT_DATA__ script: %w", err)
+			}
+			return nil, fmt.Errorf("unterminated __NEXT_DATA__ script")
+		}
+		return content, nil
+	}
+}
+
+func isNextScript(tokenizer *html.Tokenizer) bool {
+	tag, hasAttr := tokenizer.TagName()
+	if string(tag) != "script" {
+		return false
+	}
+	for hasAttr {
+		key, value, more := tokenizer.TagAttr()
+		if string(key) == "id" && string(value) == "__NEXT_DATA__" {
+			return true
+		}
+		hasAttr = more
+	}
+	return false
 }
 
 func (parser Parser) getLinkForItem(item rawItem) (string, error) {
