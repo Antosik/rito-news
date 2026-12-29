@@ -1,4 +1,4 @@
-// Package nextjs implements the way to pull the news from nextjs-based news pages
+// Package nextjsnews parses Riot's Next.js news pages.
 package nextjsnews
 
 import (
@@ -14,7 +14,7 @@ import (
 )
 
 type Item struct {
-	UID         string    `json:"uid"`
+	UID         string    `json:"uid"` // Derived from the article URL.
 	Authors     []string  `json:"authors"`
 	Categories  []string  `json:"categories"`
 	Date        time.Time `json:"date"`
@@ -31,7 +31,8 @@ type rawItem struct {
 	Action struct {
 		Type    string `json:"type"` // 'weblink', 'youtube_video'
 		Payload struct {
-			URL string `json:"url"`
+			URL        string `json:"url"`
+			IsExternal bool   `json:"isExternal"`
 		} `json:"payload"`
 	} `json:"action"`
 	Media struct {
@@ -91,50 +92,64 @@ func (parser Parser) loadData() ([]rawItem, error) {
 	content := doc.Find("#__NEXT_DATA__").Text()
 
 	var response rawDataResponse
-	if err := json.NewDecoder(strings.NewReader(content)).Decode(&response); err != nil {
-		return nil, fmt.Errorf("can't decode response: %w", err)
+	if err := json.Unmarshal([]byte(content), &response); err != nil {
+		return nil, fmt.Errorf("can't decode __NEXT_DATA__: %w", err)
 	}
 
+	var emptyItems []rawItem
 	for _, item := range response.Props.PageProps.Page.Blades {
-		if item.FragmentID != "news" || len(item.Items) == 0 {
+		if item.FragmentID != "news" || item.Items == nil {
 			continue
 		}
-
-		return item.Items, nil
-	}
-
-	return nil, fmt.Errorf("can't find news data: %w", err)
-}
-
-func (parser Parser) getLinkForItem(item rawItem) string {
-	link := item.Action.Payload.URL
-
-	switch linkType := item.Action.Type; linkType {
-	case "weblink":
-		if strings.HasPrefix(link, "http") {
-			return link
+		if len(item.Items) != 0 {
+			return item.Items, nil
 		}
-
-		return fmt.Sprintf("%s/%s/", parser.BaseURL, utils.TrimSlashes(item.Action.Payload.URL))
-	case "youtube_video":
-		return link
-	default:
-		return fmt.Sprintf("%s/%s/news", parser.BaseURL, parser.Locale)
+		emptyItems = item.Items
 	}
+	if emptyItems != nil {
+		return emptyItems, nil
+	}
+	return nil, fmt.Errorf("can't find news items at props.pageProps.page.blades")
 }
 
-func (parser Parser) transformRawItems(rawItems []rawItem) []Item {
-	items := make([]Item, len(rawItems))
+func (parser Parser) getLinkForItem(item rawItem) (string, error) {
+	link := strings.TrimSpace(item.Action.Payload.URL)
+	scheme, host, _ := strings.Cut(parser.BaseURL, "://")
+	if strings.HasPrefix(link, "//") {
+		link = scheme + ":" + link
+	}
+	parsed, err := utils.ParseArticleLink(link, host, parser.Locale)
+	if err != nil {
+		return "", fmt.Errorf("news article %q: %w", item.Title, err)
+	}
+	if parsed.IsAbs() {
+		return link, nil
+	}
+	if item.Action.Payload.IsExternal || item.Action.Type == "youtube_video" {
+		return "", fmt.Errorf("news article %q: expected external URL, got %q", item.Title, link)
+	}
 
-	for index, rawItem := range rawItems {
-		url := parser.getLinkForItem(rawItem)
+	return parser.BaseURL + "/" + utils.ArticlePath(link), nil
+}
+
+func (parser Parser) transformRawItems(rawItems []rawItem, count int) ([]Item, error) {
+	items := make([]Item, 0, min(count, len(rawItems)))
+
+	for _, rawItem := range rawItems {
+		if strings.TrimSpace(rawItem.Action.Payload.URL) == "" {
+			continue
+		}
+		url, err := parser.getLinkForItem(rawItem)
+		if err != nil {
+			return nil, err
+		}
 		uid := uuid.NewMD5(uuid.NameSpaceURL, []byte(url)).String()
 
 		authors := make([]string, 0)
 		categories := []string{rawItem.Category.Title}
 		tags := make([]string, 0)
 
-		items[index] = Item{
+		items = append(items, Item{
 			UID:         uid,
 			Authors:     authors,
 			Categories:  categories,
@@ -144,10 +159,16 @@ func (parser Parser) transformRawItems(rawItems []rawItem) []Item {
 			Tags:        tags,
 			Title:       rawItem.Title,
 			URL:         url,
+		})
+		if len(items) == count {
+			break
 		}
 	}
 
-	return items
+	if len(rawItems) > 0 && len(items) == 0 {
+		return nil, fmt.Errorf("news articles have no links")
+	}
+	return items, nil
 }
 
 func (parser Parser) GetItems(count int) ([]Item, error) {
@@ -173,5 +194,5 @@ func (parser Parser) GetItems(count int) ([]Item, error) {
 		return datecomp > 0
 	})
 
-	return parser.transformRawItems(rawItems[:min(count, len(rawItems))]), nil
+	return parser.transformRawItems(rawItems, count)
 }

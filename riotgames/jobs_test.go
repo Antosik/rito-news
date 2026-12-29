@@ -34,6 +34,7 @@ func TestJobsSchema(t *testing.T) {
 	for _, props := range []string{
 		`{}`, `{"jobs":null}`, `{"jobs":{}}`, `{"jobs":[{}]}`, `{"jobs":[{"title":"Test","url":"/"}]}`,
 		`{"jobs":[{"title":"Test","url":"https://example.com/j/123"}]}`,
+		`{"jobs":[{"title":"Test","url":"j/%zz"}]}`,
 	} {
 		page := `<div class="js-job-list-wrapper" data-props='` + props + `'></div>`
 		if _, err := client.parseJobs(strings.NewReader(page), ""); err == nil {

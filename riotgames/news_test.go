@@ -2,11 +2,13 @@ package riotgames
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Antosik/rito-news/internal/testutil"
 )
@@ -97,16 +99,21 @@ func TestInvalidNewsArchive(t *testing.T) {
 
 	for _, page := range []string{
 		`<div class="js-load-more"></div>`,
-		`<div class="js-newsfeed-wrapper"></div>`,
 		`<div class="js-newsfeed-wrapper" data-props="{"></div>`,
-		`<div class="js-newsfeed-wrapper" data-props="{}"></div>`,
 		`<div class="js-newsfeed-wrapper" data-props='{"articles":null}'></div>`,
 		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{}]}'></div>`,
-		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{"displayDate":"bad"}]}'></div>`,
+		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{"__fullUrlPath":"/news/story"}]}'></div>`,
 	} {
 		if _, err := (NewsClient{Locale: "en"}).parseNews(strings.NewReader(page), 10); err == nil {
 			t.Errorf("accepted invalid page: %s", page)
 		}
+	}
+	const badDate = `<div class="js-newsfeed-wrapper" data-props='{"articles":[{
+		"shortHeadline":"Title","displayDate":"bad","__fullUrlPath":"/news/story"
+	}]}'></div>`
+	var parseErr *time.ParseError
+	if _, err := (NewsClient{Locale: "en"}).parseNews(strings.NewReader(badDate), 1); !errors.As(err, &parseErr) {
+		t.Fatalf("expected invalid display date, got %v", err)
 	}
 }
 

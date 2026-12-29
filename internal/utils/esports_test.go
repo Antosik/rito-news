@@ -66,6 +66,9 @@ func TestEsportsResponse(t *testing.T) {
 	for _, body = range []string{
 		`{}`, `{"data":{"allArticle":null}}`,
 		`{"data":{"allArticle":[{"path":{"current":"a"}}]},"errors":[{"message":"partial"}]}`,
+		`{"data":{"allArticle":[{}]}}`,
+		`{"data":{"allArticle":[{"path":{"current":"//example.com"}}]}}`,
+		`{"data":{"allArticle":[{"externalUrl":"javascript:alert(1)"}]}}`,
 	} {
 		if items, err := client.GetItems(1); err == nil || items != nil {
 			t.Errorf("accepted %s", body)
@@ -74,5 +77,9 @@ func TestEsportsResponse(t *testing.T) {
 	body = `{"data":{"allArticle":[]}}`
 	if items, err := client.GetItems(1); err != nil || items == nil || len(items) != 0 {
 		t.Fatalf("empty list: %v, %v", items, err)
+	}
+	body = `{"data":{"allArticle":[{},{"externalUrl":"https://example.com/a/"}]}}`
+	if items, err := client.GetItems(1); err != nil || len(items) != 1 || items[0].URL != "https://example.com/a/" {
+		t.Fatalf("external link: %v, %v", items, err)
 	}
 }

@@ -93,8 +93,14 @@ func (client NewsClient) parseNews(r io.Reader, count int) ([]NewsEntry, error) 
 	seen := make(map[string]bool, cap(items))
 
 	for _, article := range archive.Articles {
+		if strings.TrimSpace(article.Path) == "" {
+			continue
+		}
 		if !article.valid() {
 			return nil, fmt.Errorf("%w %q", errInvalidArticle, article.Path)
+		}
+		if err := utils.ValidateArticleLink("", article.Path, riotHost, client.Locale); err != nil {
+			return nil, fmt.Errorf("news article %q: %w", article.Title, err)
 		}
 
 		if seen[article.Path] {
@@ -120,6 +126,9 @@ func (client NewsClient) parseNews(r io.Reader, count int) ([]NewsEntry, error) 
 		}
 	}
 
+	if len(archive.Articles) > 0 && len(items) == 0 {
+		return nil, errInvalidArticle
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		return items[i].Date.Before(items[j].Date)
 	})

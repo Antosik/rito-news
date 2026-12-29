@@ -13,9 +13,11 @@ import (
 	"golang.org/x/net/html"
 )
 
-const riotURL = "https://www.riotgames.com"
-
-const maxWidgetSize = 32 << 20
+const (
+	riotHost      = "www.riotgames.com"
+	riotURL       = "https://" + riotHost
+	maxWidgetSize = 32 << 20
+)
 
 var (
 	errPageLink = errors.New("missing or invalid page link")

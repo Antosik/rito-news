@@ -92,6 +92,9 @@ func (client JobsClient) parseJobs(body io.Reader, link string) ([]JobsEntry, er
 		if !strings.HasPrefix(path, "j/") || len(path) <= len("j/") || strings.TrimSpace(entry.Title) == "" {
 			return nil, fmt.Errorf("invalid job at index %d: %q", i, entry.URL)
 		}
+		if _, err := utils.ParseArticleLink(path, riotHost, client.Locale); err != nil {
+			return nil, fmt.Errorf("invalid job at index %d: %w", i, err)
+		}
 
 		url := riotURL + "/" + client.Locale + "/" + path
 		uid := uuid.NewMD5(uuid.NameSpaceURL, []byte(url)).String()

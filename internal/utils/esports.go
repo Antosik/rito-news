@@ -5,15 +5,39 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 )
 
-func LoadEsportsArticles[T any](client *http.Client, host, channel string, count int) ([]T, error) {
+type EsportsArticle struct {
+	Authors []struct {
+		Title string `json:"externalTitle"`
+	} `json:"authors"`
+	BannerMedia struct {
+		SanityImage struct {
+			Asset struct {
+				URL string `json:"url"`
+			} `json:"asset"`
+		} `json:"sanityImage"`
+	} `json:"bannerMedia"`
+	Description   string `json:"description"`
+	ExternalTitle string `json:"externalTitle"`
+	ExternalURL   string `json:"externalUrl"`
+	Path          struct {
+		Current string `json:"current"`
+	} `json:"path"`
+	PublishingDates struct {
+		DisplayedPublishDate time.Time `json:"displayedPublishDate"`
+	} `json:"publishingDates"`
+}
+
+func LoadEsportsArticles(client *http.Client, host, game, locale string, count int) ([]EsportsArticle, error) {
 	const extensions = `{"persistedQuery":{"version":1,"sha256Hash":` +
 		`"790cc5ed50dd93011f92b3ed1bfcb98c70b5353f5fb718e90590e08a2e9124ff"}}`
 	const variables = `{"limit":%d,"offset":0,"sort":[{"publishingDates":{"displayedPublishDate":"DESC"}}],` +
 		`"where":{"channel":{"_ref":{"eq":%s}}}}`
 
-	encoded, err := json.Marshal(channel)
+	encoded, err := json.Marshal("channel." + game + "_esports_website." + locale)
 	if err != nil {
 		return nil, fmt.Errorf("can't encode esports channel: %w", err)
 	}
@@ -37,7 +61,7 @@ func LoadEsportsArticles[T any](client *http.Client, host, channel string, count
 			Message string `json:"message"`
 		} `json:"errors"`
 		Data struct {
-			AllArticle []T `json:"allArticle"`
+			AllArticle []EsportsArticle `json:"allArticle"`
 		} `json:"data"`
 	}
 	if err := ReadJSON(client, req, &response); err != nil {
@@ -50,6 +74,25 @@ func LoadEsportsArticles[T any](client *http.Client, host, channel string, count
 		return nil, fmt.Errorf("esports GraphQL response missing allArticle")
 	}
 
-	items := response.Data.AllArticle
-	return items[:min(count, len(items))], nil
+	articles := response.Data.AllArticle
+	items := articles[:0]
+	for _, article := range articles {
+		if strings.TrimSpace(article.ExternalURL) == "" {
+			article.ExternalURL = ""
+		}
+		if article.ExternalURL == "" && strings.TrimSpace(article.Path.Current) == "" {
+			continue
+		}
+		if err := ValidateArticleLink(article.ExternalURL, article.Path.Current, host, locale); err != nil {
+			return nil, fmt.Errorf("esports article %q: %w", article.ExternalTitle, err)
+		}
+		items = append(items, article)
+		if len(items) == count {
+			break
+		}
+	}
+	if len(articles) > 0 && len(items) == 0 {
+		return nil, fmt.Errorf("esports articles have no links")
+	}
+	return items, nil
 }

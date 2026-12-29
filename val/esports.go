@@ -23,29 +23,6 @@ type EsportsEntry struct {
 	URL         string    `json:"url"`
 }
 
-type rawEsportsEntry struct {
-	ID      string `json:"_id"`
-	Authors []struct {
-		Title string `json:"externalTitle"`
-	} `json:"authors"`
-	BannerMedia struct {
-		SanityImage struct {
-			Asset struct {
-				URL string `json:"url"`
-			} `json:"asset"`
-		} `json:"sanityImage"`
-	} `json:"bannerMedia"`
-	Description   string `json:"description"`
-	ExternalTitle string `json:"externalTitle"`
-	ExternalURL   string `json:"externalUrl"`
-	Path          struct {
-		Current string `json:"current"`
-	} `json:"path"`
-	PublishingDates struct {
-		DisplayedPublishDate time.Time `json:"displayedPublishDate"`
-	} `json:"publishingDates"`
-}
-
 // A client that allows to get VALORANT esports news.
 //
 // Source - https://valorantesports.com/news
@@ -58,7 +35,7 @@ type EsportsClient struct {
 	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
-func (client EsportsClient) getLinkForEntry(entry rawEsportsEntry) string {
+func (client EsportsClient) getLinkForEntry(entry utils.EsportsArticle) string {
 	if entry.ExternalURL != "" {
 		return entry.ExternalURL
 	}
@@ -74,10 +51,9 @@ func (client EsportsClient) GetItems(count int) ([]EsportsEntry, error) {
 		return []EsportsEntry{}, nil
 	}
 
-	channel := "channel.valorant_esports_website." + client.Locale
-	items, err := utils.LoadEsportsArticles[rawEsportsEntry](client.HTTPClient, "valorantesports.com", channel, count)
+	items, err := utils.LoadEsportsArticles(client.HTTPClient, "valorantesports.com", "valorant", client.Locale, count)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("VALORANT esports for %s: %w", client.Locale, err)
 	}
 
 	results := make([]EsportsEntry, len(items))
