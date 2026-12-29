@@ -1,4 +1,4 @@
-package riotgames //nolint:testpackage // Exercise the parser without a live HTTP request.
+package riotgames
 
 import (
 	"bytes"
