@@ -1,9 +1,7 @@
 package lol
 
 import (
-	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/Antosik/rito-news/internal/serverstatus"
 )
@@ -29,54 +27,17 @@ type StatusClient struct {
 	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
-func (client StatusClient) statusURL() string {
-	region := client.Region
-	switch region {
-	case "ph2", "th2":
-		region = "sg2"
-	}
-
-	return fmt.Sprintf(
-		"https://lol.secure.dyn.riotcdn.net/channels/public/x/status/%s.json",
-		region,
-	)
+func (client StatusClient) feed() serverstatus.Feed[StatusEntry] {
+	return serverstatus.Feed[StatusEntry]{Game: "lol", Region: client.Region, HTTPClient: client.HTTPClient}
 }
 
-func (client StatusClient) loadItems(locale string) ([]serverstatus.Entry, error) {
-	items, err := serverstatus.GetItems(client.HTTPClient, client.statusURL(), locale)
-	if err != nil {
-		return nil, fmt.Errorf("can't get items: %w", err)
-	}
-
-	return items, nil
-}
-
-func (client StatusClient) getLinkForEntry(entry serverstatus.Entry, locale string) string {
-	return fmt.Sprintf(
-		"https://status.riotgames.com/lol?region=%s&locale=%s&id=%s",
-		client.Region,
-		strings.ReplaceAll(locale, "-", "_"),
-		entry.UID,
-	)
-}
-
+// GetItems returns published updates oldest first, using English for missing translations.
 func (client StatusClient) GetItems(locale string) ([]StatusEntry, error) {
-	items, err := client.loadItems(locale)
-	if err != nil {
-		return nil, err
-	}
+	return client.feed().GetItems(locale)
+}
 
-	results := make([]StatusEntry, len(items))
-	for index, item := range items {
-		results[index] = StatusEntry{
-			UID:         item.UID,
-			Author:      item.Author,
-			Date:        item.Date,
-			Description: item.Description,
-			Title:       item.Title,
-			URL:         client.getLinkForEntry(items[index], locale),
-		}
-	}
-
-	return results, nil
+// GetItemsForLocales fetches the status feed once for all distinct, non-empty locales.
+// Each key retains its original spelling and has its own slice of updates.
+func (client StatusClient) GetItemsForLocales(locales []string) (map[string][]StatusEntry, error) {
+	return client.feed().GetItemsForLocales(locales)
 }

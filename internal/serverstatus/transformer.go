@@ -1,13 +1,12 @@
 package serverstatus
 
 import (
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-func getLocaleFromRawTranslationEntry(translations []rawTranslationEntry, locale string) string {
-	locale = strings.ReplaceAll(locale, "-", "_")
+func translationFor(translations []rawTranslationEntry, locale string) string {
 	var fallback string
 
 	for _, translation := range translations {
@@ -26,42 +25,32 @@ func getLocaleFromRawTranslationEntry(translations []rawTranslationEntry, locale
 	return fallback
 }
 
-func transformRawEntryToEntry(status rawEntry, locale string) []Entry {
-	items := make([]Entry, 0, len(status.Updates))
-
-	title := getLocaleFromRawTranslationEntry(status.Titles, locale)
-
-	for _, update := range status.Updates {
-		if !update.Publish {
-			continue
+func (feed Feed[T]) localize(status rawResponse, locale string) []T {
+	locale = strings.ReplaceAll(locale, "-", "_")
+	link := "https://status.riotgames.com/" + feed.Game + "?region=" + feed.Region + "&locale=" + locale + "&id="
+	items := make([]T, 0, len(status.Incidents)+len(status.Maintenances))
+	for _, group := range [][]rawEntry{status.Incidents, status.Maintenances} {
+		for _, entry := range group {
+			title := translationFor(entry.Titles, locale)
+			for _, update := range entry.Updates {
+				if !update.Publish {
+					continue
+				}
+				id := strconv.Itoa(update.ID)
+				items = append(items, T{
+					UID:         id,
+					Title:       title,
+					Description: translationFor(update.Translations, locale),
+					Author:      update.Author,
+					Date:        update.CreatedAt,
+					URL:         link + id,
+				})
+			}
 		}
-
-		items = append(items, Entry{
-			UID:         strconv.Itoa(update.ID),
-			Title:       title,
-			Description: getLocaleFromRawTranslationEntry(update.Translations, locale),
-			Author:      update.Author,
-			Date:        update.CreatedAt,
-			URL:         "",
-		})
 	}
 
-	return items
-}
-
-func transformRawResponseToEntry(status rawResponse, locale string) []Entry {
-	statuses := make([]rawEntry, 0, len(status.Incidents)+len(status.Maintenances))
-	statuses = append(statuses, status.Incidents...)
-	statuses = append(statuses, status.Maintenances...)
-
-	items := make([]Entry, 0, len(statuses))
-
-	for _, entry := range statuses {
-		items = append(items, transformRawEntryToEntry(entry, locale)...)
-	}
-
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].Date.Before(items[j].Date)
+	slices.SortStableFunc(items, func(a, b T) int {
+		return Entry(a).Date.Compare(Entry(b).Date)
 	})
 
 	return items

@@ -11,12 +11,13 @@ import (
 func TestGetItemsRequiresStatusArrays(t *testing.T) {
 	for _, payload := range []string{`{"maintenances":[]}`, `{"incidents":[],"maintenances":null}`, `null`} {
 		client := testutil.Client(func(*http.Request) string { return payload })
-		if _, err := GetItems(client, "https://example.test", "en-US"); err == nil {
+		if _, err := (Feed[Entry]{Game: "lol", Region: "na1", HTTPClient: client}).GetItems("en-US"); err == nil {
 			t.Errorf("accepted %s", payload)
 		}
 	}
 	client := testutil.Client(func(*http.Request) string { return `{"incidents":[],"maintenances":[]}` })
-	if items, err := GetItems(client, "https://example.test", "en-US"); err != nil || items == nil || len(items) != 0 {
+	feed := Feed[Entry]{Game: "lol", Region: "na1", HTTPClient: client}
+	if items, err := feed.GetItems("en-US"); err != nil || items == nil || len(items) != 0 {
 		t.Fatalf("empty status: %v, %v", items, err)
 	}
 }
@@ -42,9 +43,10 @@ func TestGetItemsSortsAndLocalizesPublishedUpdates(t *testing.T) {
 	  }]
 	}`
 	client := testutil.Client(func(*http.Request) string { return payload })
+	feed := Feed[Entry]{Game: "lol", Region: "euw1", HTTPClient: client}
 
 	for _, locale := range []string{"fr-FR", "fr_FR"} {
-		items, err := GetItems(client, "https://example.test", locale)
+		items, err := feed.GetItems(locale)
 		if err != nil {
 			t.Fatal(err)
 		}
