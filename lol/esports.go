@@ -3,7 +3,6 @@ package lol
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"sort"
 	"time"
 
@@ -47,12 +46,6 @@ type rawEsportsEntry struct {
 	} `json:"publishingDates"`
 }
 
-type rawResponse struct {
-	Data struct {
-		AllArticle []rawEsportsEntry `json:"allArticle"`
-	} `json:"data"`
-}
-
 // A client that allows to get League of Legends esports news.
 //
 // Source - https://lolesports.com/news
@@ -62,39 +55,6 @@ type EsportsClient struct {
 	// ru-ru, tr-tr, ja-jp, ko-kr, zh-tw, th-th, en-ph, en-sg
 	Locale     string
 	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
-}
-
-func (client EsportsClient) loadItems(count int) ([]rawEsportsEntry, error) {
-	operationName := "LoadMoreNewsList"
-	//nolint:lll
-	variables := url.QueryEscape(fmt.Sprintf(`{"limit":%d,"offset":0,"sort":[{"publishingDates":{"displayedPublishDate":"DESC"}}],"where":{"channel":{"_ref":{"eq":"channel.league_of_legends_esports_website.%s"}}}}`, count, client.Locale))
-	//nolint:lll
-	extensions := url.QueryEscape(`{"persistedQuery":{"version":1,"sha256Hash":"790cc5ed50dd93011f92b3ed1bfcb98c70b5353f5fb718e90590e08a2e9124ff"}}`)
-	query := "operationName=" + operationName + "&" + "variables=" + variables + "&" + "extensions=" + extensions
-
-	//exhaustruct:ignore
-	url := url.URL{
-		Scheme:   "https",
-		Host:     "lolesports.com",
-		Path:     "/api/gql",
-		RawQuery: query,
-	}
-
-	req, err := utils.NewGETJSONRequest(url.String())
-	if err != nil {
-		return nil, fmt.Errorf("can't get json content: %w", err)
-	}
-
-	req.Header.Set("Apollographql-Client-Name", "Esports Web")
-	req.Header.Set("Apollographql-Client-Version", "0c4923c")
-	req.Header.Set("Content-Type", "application/json")
-
-	var response rawResponse
-	if err := utils.ReadJSON(client.HTTPClient, req, &response); err != nil {
-		return nil, fmt.Errorf("can't load esports news: %w", err)
-	}
-
-	return response.Data.AllArticle, nil
 }
 
 func (EsportsClient) getLinkForEntry(entry rawEsportsEntry) string {
@@ -112,14 +72,13 @@ func (client EsportsClient) GetItems(count int) ([]EsportsEntry, error) {
 	if count == 0 {
 		return []EsportsEntry{}, nil
 	}
-	items, err := client.loadItems(count)
+
+	channel := "channel.league_of_legends_esports_website." + client.Locale
+	items, err := utils.LoadEsportsArticles[rawEsportsEntry](client.HTTPClient, "lolesports.com", channel, count)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(items) > count {
-		items = items[:count]
-	}
 	results := make([]EsportsEntry, len(items))
 
 	for index, item := range items {
