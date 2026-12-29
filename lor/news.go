@@ -86,9 +86,7 @@ func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
 		return nil, fmt.Errorf("can't decode response: %w", err)
 	}
 
-	sliceSize := utils.MinInt(count, len(response.List))
-
-	return response.List[:sliceSize], nil
+	return response.List[:min(count, len(response.List))], nil
 }
 
 func (client NewsClient) getLinkForEntry(entry rawNewsEntry) string {
@@ -100,6 +98,12 @@ func (client NewsClient) getLinkForEntry(entry rawNewsEntry) string {
 }
 
 func (client NewsClient) GetItems(count int) ([]NewsEntry, error) {
+	if count < 0 {
+		return nil, fmt.Errorf("count must not be negative")
+	}
+	if count == 0 {
+		return []NewsEntry{}, nil
+	}
 	items, err := client.loadItems(count)
 	if err != nil {
 		return nil, err

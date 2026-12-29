@@ -114,11 +114,20 @@ func (EsportsClient) getLinkForEntry(entry rawEsportsEntry) string {
 }
 
 func (client EsportsClient) GetItems(count int) ([]EsportsEntry, error) {
+	if count < 0 {
+		return nil, fmt.Errorf("count must not be negative")
+	}
+	if count == 0 {
+		return []EsportsEntry{}, nil
+	}
 	items, err := client.loadItems(count)
 	if err != nil {
 		return nil, err
 	}
 
+	if len(items) > count {
+		items = items[:count]
+	}
 	results := make([]EsportsEntry, len(items))
 
 	for index, item := range items {

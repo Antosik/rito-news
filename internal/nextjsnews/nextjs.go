@@ -149,13 +149,18 @@ func (parser Parser) transformRawItems(rawItems []rawItem) []Item {
 }
 
 func (parser Parser) GetItems(count int) ([]Item, error) {
-	// Load raw items
+	if count < 0 {
+		return nil, fmt.Errorf("news items count must be non-negative: %d", count)
+	}
+	if count == 0 {
+		return []Item{}, nil
+	}
+
 	rawItems, err := parser.loadData()
 	if err != nil {
 		return nil, fmt.Errorf("can't load news page data: %w", err)
 	}
 
-	// Sort in case of same publish date
 	sort.Slice(rawItems, func(i, j int) bool {
 		datecomp := rawItems[i].Date.Compare(rawItems[j].Date)
 
@@ -166,8 +171,5 @@ func (parser Parser) GetItems(count int) ([]Item, error) {
 		return datecomp > 0
 	})
 
-	// Calculate max items count
-	sliceSize := utils.MinInt(count, len(rawItems))
-
-	return parser.transformRawItems(rawItems[:sliceSize]), nil
+	return parser.transformRawItems(rawItems[:min(count, len(rawItems))]), nil
 }
