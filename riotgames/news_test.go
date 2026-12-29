@@ -1,0 +1,95 @@
+package riotgames //nolint:testpackage // Exercise the parser without a live HTTP request.
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestNewsArchive(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("testdata/news.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := NewsClient{Locale: "es"}
+
+	items, err := client.parseNews(bytes.NewReader(data), 100)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("archive: got %d entries, %v", len(items), err)
+	}
+
+	// Published feeds identify external stories by their local Riot Games URL.
+	first, last := items[0], items[1]
+
+	if first.UID != "8f767fbe-428d-397b-bba6-26e0eec32217" || first.Date.Format("2006-01-02") != "2026-11-16" ||
+		first.Category != "" {
+		t.Errorf("unexpected older article: %+v", first)
+	}
+
+	checkFeatured(t, last)
+
+	one, err := client.parseNews(bytes.NewReader(data), 1)
+	if err != nil || len(one) != 1 || one[0] != last {
+		t.Fatalf("count=1: %v, %v", one, err)
+	}
+}
+
+func checkFeatured(t *testing.T, item NewsEntry) {
+	t.Helper()
+
+	if item.URL != "https://www.riotgames.com/es/noticias/winter-break-2026-es" ||
+		item.Description != "Riot & sus equipos" || item.Category != "Noticias" ||
+		item.Title != "Vacaciones de invierno" || item.Image != "https://www.riotgames.com/darkroom/image.png" {
+		t.Errorf("unexpected featured article: %+v", item)
+	}
+}
+
+func TestNewsArchiveWithoutFeaturedArticle(t *testing.T) {
+	t.Parallel()
+
+	const page = `<div class="js-newsfeed-wrapper" data-props='{"articles":[{
+		"shortHeadline":"Title","displayDate":"2026-12-18T23:00:00Z","__fullUrlPath":"/notícias/title"
+	}]}'></div>`
+
+	items, err := (NewsClient{Locale: "pt-br"}).parseNews(strings.NewReader(page), 1)
+	if err != nil || len(items) != 1 || items[0].URL != "https://www.riotgames.com/pt-br/notícias/title" ||
+		items[0].Date.Format("2006-01-02T15:04:05Z07:00") != "2026-12-18T00:00:00Z" {
+		t.Fatalf("article: %v, %v", items, err)
+	}
+}
+
+func TestInvalidNewsArchive(t *testing.T) {
+	t.Parallel()
+
+	for _, page := range []string{
+		`<div class="js-load-more"></div>`,
+		`<div class="js-newsfeed-wrapper"></div>`,
+		`<div class="js-newsfeed-wrapper" data-props="{"></div>`,
+		`<div class="js-newsfeed-wrapper" data-props="{}"></div>`,
+		`<div class="js-newsfeed-wrapper" data-props='{"articles":null}'></div>`,
+		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{}]}'></div>`,
+		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{"displayDate":"bad"}]}'></div>`,
+	} {
+		if _, err := (NewsClient{Locale: "en"}).parseNews(strings.NewReader(page), 10); err == nil {
+			t.Errorf("accepted invalid page: %s", page)
+		}
+	}
+}
+
+func TestNewsCount(t *testing.T) {
+	t.Parallel()
+
+	client := NewsClient{Locale: "en"}
+
+	if _, err := client.GetItems(-1); err == nil {
+		t.Error("negative count accepted")
+	}
+
+	if items, err := client.GetItems(0); err != nil || items == nil || len(items) != 0 {
+		t.Errorf("count=0: %v, %v", items, err)
+	}
+}
