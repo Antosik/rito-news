@@ -1,9 +1,7 @@
 package val
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"time"
@@ -90,17 +88,9 @@ func (client EsportsClient) loadItems(count int) ([]rawEsportsEntry, error) {
 	req.Header.Set("Apollographql-Client-Version", "0c4923c")
 	req.Header.Set("Content-Type", "application/json")
 
-	httpClient := &http.Client{} //exhaustruct:ignore
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("unsuccessful request: %w", err)
-	}
-	defer resp.Body.Close()
-
 	var response rawResponse
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, fmt.Errorf("can't decode response: %w", err)
+	if err := utils.ReadJSON(req, &response); err != nil {
+		return nil, fmt.Errorf("can't load esports news: %w", err)
 	}
 
 	return response.Data.AllArticle, nil

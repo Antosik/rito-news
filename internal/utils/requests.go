@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +11,17 @@ import (
 
 const UserAgent = "Antosik/rito-news (https://github.com/Antosik/rito-news)"
 
-const requestTimeout = 30 * time.Second
+const (
+	requestTimeout = 30 * time.Second
+	maxJSONSize    = 8 << 20
+	// The English Riot Games archive alone exceeds 17 MB after decompression.
+	maxHTMLSize = 32 << 20
+)
 
-var errHTTPStatus = errors.New("unsuccessful HTTP response")
+var (
+	errHTTPStatus     = errors.New("unsuccessful HTTP response")
+	defaultHTTPClient = &http.Client{Timeout: requestTimeout}
+)
 
 func NewGETRequest(url string) (*http.Request, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -43,9 +52,11 @@ func OpenHTML(url string) (io.ReadCloser, error) {
 		return nil, err
 	}
 
-	httpClient := &http.Client{Timeout: requestTimeout} //nolint:exhaustruct
+	return openResponse(req, maxHTMLSize)
+}
 
-	res, err := httpClient.Do(req)
+func openResponse(req *http.Request, limit int64) (io.ReadCloser, error) {
+	res, err := defaultHTTPClient.Do(req) // #nosec G704 -- callers build requests against fixed Riot origins.
 	if err != nil {
 		return nil, fmt.Errorf("unsuccessful request: %w", err)
 	}
@@ -53,10 +64,37 @@ func OpenHTML(url string) (io.ReadCloser, error) {
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
 		res.Body.Close()
 
-		return nil, fmt.Errorf("%w: GET %s: %s", errHTTPStatus, url, res.Status)
+		return nil, fmt.Errorf("%w: GET %s%s: %d", errHTTPStatus, req.URL.Host, req.URL.Path, res.StatusCode)
 	}
 
-	return res.Body, nil
+	if res.ContentLength > limit {
+		res.Body.Close()
+
+		return nil, &http.MaxBytesError{Limit: limit}
+	}
+
+	// Limit decoded bytes even for chunked and gzip-encoded responses.
+	return http.MaxBytesReader(nil, res.Body, limit), nil
+}
+
+// ReadJSON requires a complete response containing exactly one JSON value.
+func ReadJSON(req *http.Request, dst any) error {
+	body, err := openResponse(req, maxJSONSize)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return fmt.Errorf("can't read JSON response: %w", err)
+	}
+
+	if err := json.Unmarshal(data, dst); err != nil {
+		return fmt.Errorf("can't decode JSON response: %w", err)
+	}
+
+	return nil
 }
 
 func RunGETHTMLRequest(url string) (string, error) {

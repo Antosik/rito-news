@@ -1,9 +1,8 @@
 package lor
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
+	"net/url"
 	"sort"
 	"time"
 
@@ -64,7 +63,7 @@ type NewsClient struct {
 func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
 	url := fmt.Sprintf(
 		"https://playruneterra.com/api/articles?locale=%s&offset=0&limit=%d",
-		client.Locale,
+		url.QueryEscape(client.Locale),
 		count,
 	)
 
@@ -73,17 +72,9 @@ func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
 		return nil, fmt.Errorf("can't get json content: %w", err)
 	}
 
-	httpClient := &http.Client{} //nolint:exhaustruct
-
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("can't load news: %w", err)
-	}
-	defer res.Body.Close()
-
 	var response rawDataResponse
-	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
-		return nil, fmt.Errorf("can't decode response: %w", err)
+	if err := utils.ReadJSON(req, &response); err != nil {
+		return nil, fmt.Errorf("can't load news: %w", err)
 	}
 
 	return response.List[:min(count, len(response.List))], nil

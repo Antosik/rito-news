@@ -2,9 +2,7 @@
 package serverstatus
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/Antosik/rito-news/internal/utils"
@@ -49,18 +47,11 @@ func GetItems(url string, locale string) ([]Entry, error) {
 		return nil, fmt.Errorf("can't get json content: %w", err)
 	}
 
-	client := &http.Client{} //nolint:exhaustruct
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("unsuccessful request: %w", err)
-	}
-	defer resp.Body.Close()
-
 	var response rawResponse
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, fmt.Errorf("can't decode response: %w", err)
+	if err := utils.ReadJSON(req, &response); err != nil {
+		return nil, fmt.Errorf("can't load server status: %w", err)
 	}
+
 	if response.Incidents == nil || response.Maintenances == nil {
 		return nil, fmt.Errorf("invalid status response: expected incidents and maintenances arrays")
 	}
