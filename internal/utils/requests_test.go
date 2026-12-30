@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Antosik/rito-news/internal/testutil"
 )
 
 func TestResponseStatus(t *testing.T) {
@@ -29,8 +33,8 @@ func TestResponseStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, htmlErr := RunGETHTMLRequest(server.URL)
-			for _, err := range []error{htmlErr, ReadJSON(req, new(any))} {
+			_, htmlErr := RunGETHTMLRequest(nil, server.URL)
+			for _, err := range []error{htmlErr, ReadJSON(nil, req, new(any))} {
 				if !errors.Is(err, errHTTPStatus) || !strings.Contains(err.Error(), strconv.Itoa(status)) {
 					t.Errorf("expected HTTP %d, got %v", status, err)
 				}
@@ -57,7 +61,7 @@ func TestResponseSize(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return openResponse(req, limit)
+		return openResponse(nil, req, limit)
 	}
 	var tooLarge *http.MaxBytesError
 	if _, err := open("/", 4); !errors.As(err, &tooLarge) || tooLarge.Limit != 4 {
@@ -85,19 +89,18 @@ func TestReadJSON(t *testing.T) {
 	t.Parallel()
 
 	for _, payload := range []string{`["ok"]`, `<html>error</html>`, `["partial"`, `["ok"] []`} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client := testutil.Client(func(r *http.Request) string {
 			if r.UserAgent() != UserAgent || r.Header.Get("Accept") != "application/json" {
 				t.Error("missing JSON request headers")
 			}
-			fmt.Fprint(w, payload)
-		}))
-		req, err := NewGETJSONRequest(server.URL)
+			return payload
+		})
+		req, err := NewGETJSONRequest("https://example.test")
 		if err != nil {
 			t.Fatal(err)
 		}
 		var result []string
-		err = ReadJSON(req, &result)
-		server.Close()
+		err = ReadJSON(client, req, &result)
 		if payload == `["ok"]` {
 			if err != nil || !slices.Equal(result, []string{"ok"}) {
 				t.Errorf("ReadJSON(%s): %v, %v", payload, result, err)
@@ -105,5 +108,26 @@ func TestReadJSON(t *testing.T) {
 		} else if err == nil {
 			t.Errorf("ReadJSON(%s): %v, %v", payload, result, err)
 		}
+	}
+}
+
+func TestHTTPClientTimeout(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	}))
+	defer server.Close()
+
+	const timeout = 100 * time.Millisecond
+	client := &http.Client{Timeout: timeout}
+	if _, err := RunGETHTMLRequest(client, server.URL); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected client timeout, got %v", err)
+	}
+	if client.Timeout != timeout || defaultHTTPClient.Timeout != 30*time.Second {
+		t.Fatalf("timeouts: custom %v, default %v", client.Timeout, defaultHTTPClient.Timeout)
 	}
 }

@@ -2,6 +2,7 @@ package lor
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/Antosik/rito-news/internal/serverstatus"
@@ -16,7 +17,8 @@ type StatusEntry serverstatus.Entry
 type StatusClient struct {
 	// Available regions:
 	// americas, apac, europe
-	Region string
+	Region     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 func (client StatusClient) loadItems(locale string) ([]serverstatus.Entry, error) {
@@ -25,7 +27,7 @@ func (client StatusClient) loadItems(locale string) ([]serverstatus.Entry, error
 		client.Region,
 	)
 
-	items, err := serverstatus.GetItems(url, locale)
+	items, err := serverstatus.GetItems(client.HTTPClient, url, locale)
 	if err != nil {
 		return nil, fmt.Errorf("can't get items: %w", err)
 	}

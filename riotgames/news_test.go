@@ -2,10 +2,40 @@ package riotgames
 
 import (
 	"bytes"
+	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Antosik/rito-news/internal/testutil"
 )
+
+func TestHTTPClient(t *testing.T) {
+	var paths []string
+	client := testutil.Client(func(req *http.Request) string {
+		paths = append(paths, req.URL.Path)
+		switch req.URL.Path {
+		case "/en":
+			return `<a class="whats-happening__cta" href="/en/news"></a><a class="careers__cta" href="/en/jobs"></a>`
+		case "/en/news":
+			return `<div class="js-newsfeed-wrapper" data-props='{"articles":[]}'></div>`
+		case "/en/jobs":
+			return `<div class="js-job-list-wrapper" data-props='{"jobs":[]}'></div>`
+		}
+		t.Fatalf("unexpected request %s", req.URL)
+		return ""
+	})
+	if _, err := (NewsClient{Locale: "en", HTTPClient: client}).GetItems(1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (JobsClient{Locale: "en", HTTPClient: client}).GetItems(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(paths, []string{"/en", "/en/news", "/en", "/en/jobs"}) || client.Timeout != 0 {
+		t.Fatalf("requests %v, timeout %v", paths, client.Timeout)
+	}
+}
 
 func TestNewsArchive(t *testing.T) {
 	t.Parallel()

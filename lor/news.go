@@ -2,6 +2,7 @@ package lor
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"time"
@@ -57,7 +58,8 @@ type NewsClient struct {
 	// Available locales:
 	// en-us, ko-kr, fr-fr, es-es, es-mx, de-de, it-it, pl-pl,
 	// pt-br, tr-tr, ru-ru, ja-jp, en-sg, zh-tw, th-th, vi-vn
-	Locale string
+	Locale     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
@@ -73,7 +75,7 @@ func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
 	}
 
 	var response rawDataResponse
-	if err := utils.ReadJSON(req, &response); err != nil {
+	if err := utils.ReadJSON(client.HTTPClient, req, &response); err != nil {
 		return nil, fmt.Errorf("can't load news: %w", err)
 	}
 

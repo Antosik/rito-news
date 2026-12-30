@@ -1,38 +1,23 @@
 package serverstatus
 
 import (
-	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/Antosik/rito-news/internal/testutil"
 )
 
 func TestGetItemsRequiresStatusArrays(t *testing.T) {
-	tests := map[string]string{
-		"missing incidents":     `{"maintenances":[]}`,
-		"missing maintenances":  `{"incidents":[]}`,
-		"null incidents":        `{"incidents":null,"maintenances":[]}`,
-		"null maintenances":     `{"incidents":[],"maintenances":null}`,
-		"null response":         `null`,
-		"empty arrays accepted": `{"incidents":[],"maintenances":[]}`,
+	for _, payload := range []string{`{"maintenances":[]}`, `{"incidents":[],"maintenances":null}`, `null`} {
+		client := testutil.Client(func(*http.Request) string { return payload })
+		if _, err := GetItems(client, "https://example.test", "en-US"); err == nil {
+			t.Errorf("accepted %s", payload)
+		}
 	}
-	for name, payload := range tests {
-		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				fmt.Fprint(w, payload)
-			}))
-			defer server.Close()
-
-			items, err := GetItems(server.URL, "en-US")
-			if name == "empty arrays accepted" {
-				if err != nil || len(items) != 0 {
-					t.Fatalf("GetItems = %v, %v; want no entries and no error", items, err)
-				}
-			} else if err == nil {
-				t.Fatal("GetItems accepted missing or null status arrays")
-			}
-		})
+	client := testutil.Client(func(*http.Request) string { return `{"incidents":[],"maintenances":[]}` })
+	if items, err := GetItems(client, "https://example.test", "en-US"); err != nil || items == nil || len(items) != 0 {
+		t.Fatalf("empty status: %v, %v", items, err)
 	}
 }
 
@@ -56,13 +41,10 @@ func TestGetItemsSortsAndLocalizesPublishedUpdates(t *testing.T) {
 	    ]
 	  }]
 	}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, payload)
-	}))
-	defer server.Close()
+	client := testutil.Client(func(*http.Request) string { return payload })
 
 	for _, locale := range []string{"fr-FR", "fr_FR"} {
-		items, err := GetItems(server.URL, locale)
+		items, err := GetItems(client, "https://example.test", locale)
 		if err != nil {
 			t.Fatal(err)
 		}

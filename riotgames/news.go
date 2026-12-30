@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -36,7 +37,8 @@ type NewsClient struct {
 	// Available locales:
 	// en, id, ms, pt-br, cs, fr, de, el, hu, it, ja, ko,
 	// es-419, pl, ro, ru, zh-cn, es, th, zh-hant, tr, vi
-	Locale string
+	Locale     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 type rawNewsArticle struct {
@@ -134,12 +136,12 @@ func (client NewsClient) GetItems(count int) ([]NewsEntry, error) {
 		return []NewsEntry{}, nil
 	}
 
-	link, err := pageLink(client.Locale, ".whats-happening__cta")
+	link, err := pageLink(client.HTTPClient, client.Locale, ".whats-happening__cta")
 	if err != nil {
 		return nil, err
 	}
 
-	body, err := utils.OpenHTML(link)
+	body, err := utils.OpenHTML(client.HTTPClient, link)
 	if err != nil {
 		return nil, fmt.Errorf("can't load news archive: %w", err)
 	}

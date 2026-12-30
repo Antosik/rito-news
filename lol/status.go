@@ -2,6 +2,7 @@ package lol
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/Antosik/rito-news/internal/serverstatus"
@@ -24,7 +25,8 @@ type StatusClient struct {
 	// pbe (en-US, cs-CZ, de-DE, el-GR, es-MX, es-ES, fr-FR, hu-HU,
 	//	it-IT, ja-JP, ko-KR, pl-PL, pt-BR, ro-RO, ru-RU, tr-TR).
 	// Legacy ph2 (en-US, en_PH) and th2 (en-US, th_TH) use the sg2 status feed.
-	Region string
+	Region     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 func (client StatusClient) statusURL() string {
@@ -41,7 +43,7 @@ func (client StatusClient) statusURL() string {
 }
 
 func (client StatusClient) loadItems(locale string) ([]serverstatus.Entry, error) {
-	items, err := serverstatus.GetItems(client.statusURL(), locale)
+	items, err := serverstatus.GetItems(client.HTTPClient, client.statusURL(), locale)
 	if err != nil {
 		return nil, fmt.Errorf("can't get items: %w", err)
 	}

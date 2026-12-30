@@ -4,6 +4,7 @@ package nextjsnews
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -65,8 +66,9 @@ type rawDataResponse struct {
 }
 
 type Parser struct {
-	BaseURL string
-	Locale  string
+	BaseURL    string
+	Locale     string
+	HTTPClient *http.Client
 }
 
 func (parser Parser) loadData() ([]rawItem, error) {
@@ -76,7 +78,7 @@ func (parser Parser) loadData() ([]rawItem, error) {
 		parser.Locale,
 	)
 
-	body, err := utils.RunGETHTMLRequest(url)
+	body, err := utils.RunGETHTMLRequest(parser.HTTPClient, url)
 	if err != nil {
 		return nil, fmt.Errorf("can't get html content: %w", err)
 	}

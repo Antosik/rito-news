@@ -3,6 +3,7 @@ package serverstatus
 
 import (
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/Antosik/rito-news/internal/utils"
@@ -41,14 +42,14 @@ type rawResponse struct {
 	Incidents    []rawEntry `json:"incidents"`
 }
 
-func GetItems(url string, locale string) ([]Entry, error) {
+func GetItems(client *http.Client, url, locale string) ([]Entry, error) {
 	req, err := utils.NewGETJSONRequest(url)
 	if err != nil {
 		return nil, fmt.Errorf("can't get json content: %w", err)
 	}
 
 	var response rawResponse
-	if err := utils.ReadJSON(req, &response); err != nil {
+	if err := utils.ReadJSON(client, req, &response); err != nil {
 		return nil, fmt.Errorf("can't load server status: %w", err)
 	}
 

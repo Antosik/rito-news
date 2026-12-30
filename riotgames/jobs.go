@@ -3,6 +3,7 @@ package riotgames
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/Antosik/rito-news/internal/utils"
@@ -55,16 +56,17 @@ type JobsClient struct {
 	// Available locales:
 	// en, id, ms, pt-br, cs, fr, de, el, hu, it, ja, ko,
 	// es-419, pl, ro, ru, zh-cn, es, th, zh-hant, tr, vi
-	Locale string
+	Locale     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 func (client JobsClient) GetItems() ([]JobsEntry, error) {
-	link, err := pageLink(client.Locale, ".careers__cta")
+	link, err := pageLink(client.HTTPClient, client.Locale, ".careers__cta")
 	if err != nil {
 		return nil, err
 	}
 
-	body, err := utils.OpenHTML(link)
+	body, err := utils.OpenHTML(client.HTTPClient, link)
 	if err != nil {
 		return nil, fmt.Errorf("can't load jobs: %w", err)
 	}

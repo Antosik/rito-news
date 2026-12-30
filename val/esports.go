@@ -2,6 +2,7 @@ package val
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"time"
@@ -60,7 +61,8 @@ type EsportsClient struct {
 	// en-us, en-gb, en-au, de-de, es-es, es-mx, fr-fr, it-it, pl-pl,
 	// pt-br, ru-ru, tr-tr, ja-jp, ko-kr, zh-tw, th-th, en-ph, en-sg
 	// id-id, vi-vn
-	Locale string
+	Locale     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 func (client EsportsClient) loadItems(count int) ([]rawEsportsEntry, error) {
@@ -89,7 +91,7 @@ func (client EsportsClient) loadItems(count int) ([]rawEsportsEntry, error) {
 	req.Header.Set("Content-Type", "application/json")
 
 	var response rawResponse
-	if err := utils.ReadJSON(req, &response); err != nil {
+	if err := utils.ReadJSON(client.HTTPClient, req, &response); err != nil {
 		return nil, fmt.Errorf("can't load esports news: %w", err)
 	}
 

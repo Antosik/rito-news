@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -21,8 +22,8 @@ var (
 	errWidget   = errors.New("can't find widget")
 )
 
-func pageLink(locale, selector string) (string, error) {
-	main, err := utils.RunGETHTMLRequest(riotURL + "/" + locale)
+func pageLink(client *http.Client, locale, selector string) (string, error) {
+	main, err := utils.RunGETHTMLRequest(client, riotURL+"/"+locale)
 	if err != nil {
 		return "", fmt.Errorf("can't get main page html content: %w", err)
 	}
@@ -44,8 +45,7 @@ func pageLink(locale, selector string) (string, error) {
 	return riotURL + link, nil
 }
 
-// The news archive is a single multi-megabyte attribute. Decode directly from
-// the tokenizer's buffer instead of retaining a DOM and copies of the page.
+// Avoid building a DOM for multi-megabyte news archives.
 func readWidget(r io.Reader, class string, result any) error {
 	tokenizer := html.NewTokenizer(r)
 	tokenizer.SetMaxBuf(maxWidgetSize)

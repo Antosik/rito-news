@@ -46,17 +46,20 @@ func NewGETJSONRequest(url string) (*http.Request, error) {
 }
 
 // OpenHTML returns the response body for streaming parsers. The caller must close it.
-func OpenHTML(url string) (io.ReadCloser, error) {
+func OpenHTML(client *http.Client, url string) (io.ReadCloser, error) {
 	req, err := NewGETRequest(url)
 	if err != nil {
 		return nil, err
 	}
 
-	return openResponse(req, maxHTMLSize)
+	return openResponse(client, req, maxHTMLSize)
 }
 
-func openResponse(req *http.Request, limit int64) (io.ReadCloser, error) {
-	res, err := defaultHTTPClient.Do(req) // #nosec G704 -- callers build requests against fixed Riot origins.
+func openResponse(client *http.Client, req *http.Request, limit int64) (io.ReadCloser, error) {
+	if client == nil {
+		client = defaultHTTPClient
+	}
+	res, err := client.Do(req) // #nosec G704 -- callers build requests against fixed Riot origins.
 	if err != nil {
 		return nil, fmt.Errorf("unsuccessful request: %w", err)
 	}
@@ -78,8 +81,8 @@ func openResponse(req *http.Request, limit int64) (io.ReadCloser, error) {
 }
 
 // ReadJSON requires a complete response containing exactly one JSON value.
-func ReadJSON(req *http.Request, dst any) error {
-	body, err := openResponse(req, maxJSONSize)
+func ReadJSON(client *http.Client, req *http.Request, dst any) error {
+	body, err := openResponse(client, req, maxJSONSize)
 	if err != nil {
 		return err
 	}
@@ -97,8 +100,8 @@ func ReadJSON(req *http.Request, dst any) error {
 	return nil
 }
 
-func RunGETHTMLRequest(url string) (string, error) {
-	body, err := OpenHTML(url)
+func RunGETHTMLRequest(client *http.Client, url string) (string, error) {
+	body, err := OpenHTML(client, url)
 	if err != nil {
 		return "", err
 	}
