@@ -2,6 +2,7 @@ package utils_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
 	"testing"
@@ -49,6 +50,33 @@ func checkJSON(t *testing.T, got, want string) {
 	}
 }
 
+func TestEsportsPreservesTrailingSpacesInPublishedURLs(t *testing.T) {
+	client := lol.EsportsClient{Locale: "ko-kr", HTTPClient: testutil.Client(func(*http.Request) string {
+		return `{"data":{"allArticle":[
+			{"path":{"current":"/news/lck-investigation-results "}},
+			{"externalUrl":"https://www.youtube.com/watch?v=oCo4kE25LMg "}
+		]}}`
+	})}
+
+	items, err := client.GetItems(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		"https://lolesports.com/news/lck-investigation-results ": "a03e8d3f-046c-3b56-81e5-c94c6b9a1605",
+		"https://www.youtube.com/watch?v=oCo4kE25LMg ":           "9552784a-4d1f-3744-ba7a-5f056102db4d",
+	}
+	got := make(map[string]string, len(items))
+	for _, item := range items {
+		got[item.URL] = item.UID
+	}
+
+	if !maps.Equal(got, want) {
+		t.Fatalf("published URLs and IDs: got %q, want %q", got, want)
+	}
+}
+
 func TestEsportsResponse(t *testing.T) {
 	var body string
 	client := lol.EsportsClient{Locale: "en-us", HTTPClient: testutil.Client(func(*http.Request) string {
@@ -68,6 +96,10 @@ func TestEsportsResponse(t *testing.T) {
 		`{"data":{"allArticle":[{"path":{"current":"a"}}]},"errors":[{"message":"partial"}]}`,
 		`{"data":{"allArticle":[{}]}}`,
 		`{"data":{"allArticle":[{"path":{"current":"//example.com"}}]}}`,
+		`{"data":{"allArticle":[{"path":{"current":"/news/ "}}]}}`,
+		`{"data":{"allArticle":[{"path":{"current":"/news/bad slug"}}]}}`,
+		`{"data":{"allArticle":[{"path":{"current":"/news/story?q=value "}}]}}`,
+		`{"data":{"allArticle":[{"path":{"current":"/news/story\t"}}]}}`,
 		`{"data":{"allArticle":[{"externalUrl":"javascript:alert(1)"}]}}`,
 	} {
 		if items, err := client.GetItems(1); err == nil || items != nil {
