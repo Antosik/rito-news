@@ -1,33 +1,57 @@
-# https://golangci-lint.run/usage/configuration/#config-file
+version: "2"
+
 run:
   concurrency: 4
-  timeout: 1m
+  timeout: 3m
   modules-download-mode: readonly
-  allow-parallel-runners: true
-
-outputs:
-  format: colored-line-number
 
 linters:
-  presets:
-    - bugs
-    - comment
-    - complexity
-    - error
-    - format
-    - import
-    - metalinter
-    - module
-    - performance
-    - style
-    - test
-    - unused
-  disable:
-   - depguard # tbd
-   - tagliatelle # json case differs from service to service
-   
+  enable:
+    - bidichk
+    - bodyclose
+    - canonicalheader
+    - copyloopvar
+    - dupword
+    - durationcheck
+    - errchkjson
+    - errorlint
+    - exhaustive
+    - exptostd
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gocognit
+    - gocritic
+    - gomoddirectives
+    - gosec
+    - intrange
+    - makezero
+    - mirror
+    - misspell
+    - nilerr
+    - nilnesserr
+    - predeclared
+    - recvcheck
+    - testableexamples
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - wrapcheck
+  settings:
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/Antosik/rito-news/internal/*
+    gosec:
+      excludes:
+        - G104 # Covered by errcheck.
+        - G107
+  exclusions:
+    presets: [std-error-handling]
 
-linters-settings:
-  gosec:
-    excludes:
-      - G107
+formatters:
+  enable:
+    - gofumpt
+    - goimports

@@ -1,8 +1,7 @@
-// Package serverstatus implements the way to interact with Server Status system (https://status.riotgames.com)
+// Package serverstatus loads and localizes Riot Games status updates.
 package serverstatus
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -10,13 +9,20 @@ import (
 	"github.com/Antosik/rito-news/internal/utils"
 )
 
-type Entry struct {
+type Entry = struct {
 	UID         string    `json:"uid"`
 	Author      string    `json:"author"`
 	Date        time.Time `json:"date"`
 	Description string    `json:"description"`
 	Title       string    `json:"title"`
 	URL         string    `json:"url"`
+}
+
+// Feed keeps each game's public StatusEntry type while sharing the CDN format.
+type Feed[T ~Entry] struct {
+	Game       string
+	Region     string
+	HTTPClient *http.Client
 }
 
 type rawTranslationEntry struct {
@@ -43,24 +49,56 @@ type rawResponse struct {
 	Incidents    []rawEntry `json:"incidents"`
 }
 
-func GetItems(url string, locale string) ([]Entry, error) {
-	req, err := utils.NewGETJSONRequest(url)
-	if err != nil {
-		return nil, fmt.Errorf("can't get json content: %w", err)
+func (feed Feed[T]) load() (rawResponse, error) {
+	game, region := feed.Game, feed.Region
+	if game == "lor" {
+		game = "bacon"
 	}
-
-	client := &http.Client{} //nolint:exhaustruct
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("unsuccessful request: %w", err)
+	if game == "lol" && (region == "ph2" || region == "th2") {
+		region = "sg2"
 	}
-	defer resp.Body.Close()
+	endpoint := fmt.Sprintf("https://%s.secure.dyn.riotcdn.net/channels/public/x/status/%s.json", game, region)
+	req, err := utils.NewGETJSONRequest(endpoint)
+	if err != nil {
+		return rawResponse{}, fmt.Errorf("can't create status request: %w", err)
+	}
 
 	var response rawResponse
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, fmt.Errorf("can't decode response: %w", err)
+	if err := utils.ReadJSON(feed.HTTPClient, req, &response); err != nil {
+		return rawResponse{}, fmt.Errorf("can't load %s status for %s: %w", feed.Game, feed.Region, err)
 	}
 
-	return transformRawResponseToEntry(response, locale), nil
+	if response.Incidents == nil || response.Maintenances == nil {
+		return rawResponse{}, fmt.Errorf("invalid status response: expected incidents and maintenances arrays")
+	}
+
+	return response, nil
+}
+
+func (feed Feed[T]) GetItems(locale string) ([]T, error) {
+	response, err := feed.load()
+	if err != nil {
+		return nil, err
+	}
+	return feed.localize(response, locale), nil
+}
+
+func (feed Feed[T]) GetItemsForLocales(locales []string) (map[string][]T, error) {
+	items := make(map[string][]T, len(locales))
+	for _, locale := range locales {
+		if locale != "" {
+			items[locale] = nil
+		}
+	}
+	if len(items) == 0 {
+		return items, nil
+	}
+	response, err := feed.load()
+	if err != nil {
+		return nil, err
+	}
+	for locale := range items {
+		items[locale] = feed.localize(response, locale)
+	}
+	return items, nil
 }

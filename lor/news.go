@@ -1,10 +1,12 @@
 package lor
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Antosik/rito-news/internal/utils"
@@ -48,7 +50,8 @@ type rawNewsEntry struct {
 }
 
 type rawDataResponse struct {
-	List []rawNewsEntry `json:"list"`
+	List       []rawNewsEntry `json:"list"`
+	TotalCount int            `json:"totalCount"`
 }
 
 // A client that allows to get official Legends of Runeterra news
@@ -58,48 +61,81 @@ type NewsClient struct {
 	// Available locales:
 	// en-us, ko-kr, fr-fr, es-es, es-mx, de-de, it-it, pl-pl,
 	// pt-br, tr-tr, ru-ru, ja-jp, en-sg, zh-tw, th-th, vi-vn
-	Locale string
+	Locale     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
-func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
+func (client NewsClient) loadPage(offset, count int) (rawDataResponse, error) {
 	url := fmt.Sprintf(
-		"https://playruneterra.com/api/articles?locale=%s&offset=0&limit=%d",
-		client.Locale,
-		count,
+		"https://playruneterra.com/api/articles?locale=%s&offset=%d&limit=%d",
+		url.QueryEscape(client.Locale), offset, count,
 	)
 
 	req, err := utils.NewGETJSONRequest(url)
 	if err != nil {
-		return nil, fmt.Errorf("can't get json content: %w", err)
+		return rawDataResponse{}, fmt.Errorf("can't get json content: %w", err)
 	}
-
-	httpClient := &http.Client{} //nolint:exhaustruct
-
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("can't load news: %w", err)
-	}
-	defer res.Body.Close()
 
 	var response rawDataResponse
-	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
-		return nil, fmt.Errorf("can't decode response: %w", err)
+	if err := utils.ReadJSON(client.HTTPClient, req, &response); err != nil {
+		return rawDataResponse{}, fmt.Errorf("can't load news: %w", err)
+	}
+	if response.List == nil {
+		return rawDataResponse{}, fmt.Errorf("articles response missing list")
 	}
 
-	sliceSize := utils.MinInt(count, len(response.List))
+	return response, nil
+}
 
-	return response.List[:sliceSize], nil
+func (client NewsClient) loadItems(count int) ([]rawNewsEntry, error) {
+	page, err := client.loadPage(0, count)
+	if err != nil {
+		return nil, err
+	}
+	missingLink := func(item rawNewsEntry) bool {
+		return strings.TrimSpace(item.ExternalLink) == "" && strings.TrimSpace(item.URL.URL) == ""
+	}
+	offset := len(page.List)
+	items := slices.DeleteFunc(page.List, missingLink)
+	// Without a total, only a full first page warrants one follow-up.
+	more := offset < page.TotalCount || (page.TotalCount == 0 && offset == count)
+	for len(items) < count && offset > 0 && more {
+		next, err := client.loadPage(offset, count-len(items))
+		if err != nil {
+			return nil, err
+		}
+		if len(next.List) == 0 {
+			break
+		}
+		offset += len(next.List)
+		more = offset < page.TotalCount
+		items = append(items, slices.DeleteFunc(next.List, missingLink)...)
+	}
+	if offset > 0 && len(items) == 0 {
+		return nil, fmt.Errorf("news articles have no links")
+	}
+	return items[:min(count, len(items))], nil
 }
 
 func (client NewsClient) getLinkForEntry(entry rawNewsEntry) string {
-	if entry.ExternalLink != "" {
+	if strings.TrimSpace(entry.ExternalLink) != "" {
 		return entry.ExternalLink
 	}
 
-	return fmt.Sprintf("https://playruneterra.com/%s/%s/", client.Locale, utils.TrimSlashes(entry.URL.URL))
+	path := utils.ArticlePath(entry.URL.URL)
+	if prefix, _, ok := strings.Cut(path, "/"); ok && strings.EqualFold(prefix, client.Locale) {
+		return "https://playruneterra.com/" + path
+	}
+	return fmt.Sprintf("https://playruneterra.com/%s/%s", client.Locale, path)
 }
 
 func (client NewsClient) GetItems(count int) ([]NewsEntry, error) {
+	if count < 0 {
+		return nil, fmt.Errorf("count must not be negative")
+	}
+	if count == 0 {
+		return []NewsEntry{}, nil
+	}
 	items, err := client.loadItems(count)
 	if err != nil {
 		return nil, err
@@ -108,6 +144,9 @@ func (client NewsClient) GetItems(count int) ([]NewsEntry, error) {
 	results := make([]NewsEntry, len(items))
 
 	for index, item := range items {
+		if err := utils.ValidateArticleLink(item.ExternalLink, item.URL.URL, "playruneterra.com", client.Locale); err != nil {
+			return nil, fmt.Errorf("news article %q: %w", item.Title, err)
+		}
 		url := client.getLinkForEntry(item)
 		uid := uuid.NewMD5(uuid.NameSpaceURL, []byte(url)).String()
 

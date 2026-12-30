@@ -1,69 +1,57 @@
 package serverstatus
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
 
-func getLocaleFromRawTranslationEntry(translations []rawTranslationEntry, locale string) string {
-	var (
-		fallback string
-		result   string
-	)
+func translationFor(translations []rawTranslationEntry, locale string) string {
+	var fallback string
 
 	for _, translation := range translations {
-		if strings.EqualFold(translation.Locale, locale) ||
-			strings.EqualFold(translation.Locale, strings.ReplaceAll(locale, "-", "_")) {
-			result = translation.Content
-
-			break
+		if strings.TrimSpace(translation.Content) == "" {
+			continue
 		}
-
-		if strings.EqualFold(translation.Locale, "en_US") {
+		translationLocale := strings.ReplaceAll(translation.Locale, "-", "_")
+		if strings.EqualFold(translationLocale, locale) {
+			return translation.Content
+		}
+		if fallback == "" && strings.EqualFold(translationLocale, "en_US") {
 			fallback = translation.Content
 		}
-	}
-
-	if result != "" {
-		return result
 	}
 
 	return fallback
 }
 
-func transformRawEntryToEntry(status rawEntry, locale string) []Entry {
-	items := make([]Entry, 0, len(status.Updates))
-
-	title := getLocaleFromRawTranslationEntry(status.Titles, locale)
-
-	for _, update := range status.Updates {
-		if !update.Publish {
-			continue
+func (feed Feed[T]) localize(status rawResponse, locale string) []T {
+	locale = strings.ReplaceAll(locale, "-", "_")
+	link := "https://status.riotgames.com/" + feed.Game + "?region=" + feed.Region + "&locale=" + locale + "&id="
+	items := make([]T, 0, len(status.Incidents)+len(status.Maintenances))
+	for _, group := range [][]rawEntry{status.Incidents, status.Maintenances} {
+		for _, entry := range group {
+			title := translationFor(entry.Titles, locale)
+			for _, update := range entry.Updates {
+				if !update.Publish {
+					continue
+				}
+				id := strconv.Itoa(update.ID)
+				items = append(items, T{
+					UID:         id,
+					Title:       title,
+					Description: translationFor(update.Translations, locale),
+					Author:      update.Author,
+					Date:        update.CreatedAt,
+					URL:         link + id,
+				})
+			}
 		}
-
-		items = append(items, Entry{
-			UID:         strconv.Itoa(update.ID),
-			Title:       title,
-			Description: getLocaleFromRawTranslationEntry(update.Translations, locale),
-			Author:      update.Author,
-			Date:        update.CreatedAt,
-			URL:         "",
-		})
 	}
 
-	return items
-}
-
-func transformRawResponseToEntry(status rawResponse, locale string) []Entry {
-	statuses := make([]rawEntry, 0, len(status.Incidents)+len(status.Maintenances))
-	statuses = append(statuses, status.Incidents...)
-	statuses = append(statuses, status.Maintenances...)
-
-	var items []Entry
-
-	for _, entry := range statuses {
-		items = append(items, transformRawEntryToEntry(entry, locale)...)
-	}
+	slices.SortStableFunc(items, func(a, b T) int {
+		return Entry(a).Date.Compare(Entry(b).Date)
+	})
 
 	return items
 }

@@ -1,18 +1,13 @@
 package riotgames
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 
 	"github.com/Antosik/rito-news/internal/utils"
 	"github.com/google/uuid"
-)
-
-var (
-	errNoCareersPageLink     = errors.New("can't find careers page link")
-	errNoDataAttributeOnNode = errors.New("can't find data attribute")
 )
 
 // Riot Games office entry.
@@ -61,75 +56,47 @@ type JobsClient struct {
 	// Available locales:
 	// en, id, ms, pt-br, cs, fr, de, el, hu, it, ja, ko,
 	// es-419, pl, ro, ru, zh-cn, es, th, zh-hant, tr, vi
-	Locale string
-}
-
-func (client JobsClient) loadData() (string, string, error) {
-	url := "https://www.riotgames.com/" + client.Locale
-
-	main, err := utils.RunGETHTMLRequest(url)
-	if err != nil {
-		return "", "", fmt.Errorf("can't get main page html content: %w", err)
-	}
-
-	maindoc, err := utils.ReadHTML(main)
-	if err != nil {
-		return "", "", fmt.Errorf("can't read main page content: %w", err)
-	}
-
-	link, linkFound := maindoc.Find(".careers__cta").Attr("href")
-	if !linkFound {
-		return "", "", errNoCareersPageLink
-	}
-
-	if !strings.Contains(link, "https://www.riotgames.com") {
-		link = "https://www.riotgames.com/" + utils.TrimSlashes(link)
-	}
-
-	jobs, err := utils.RunGETHTMLRequest(link)
-	if err != nil {
-		return "", "", fmt.Errorf("can't get jobs page html content: %w", err)
-	}
-
-	jobsdoc, err := utils.ReadHTML(jobs)
-	if err != nil {
-		return "", "", fmt.Errorf("can't read jobs content: %w", err)
-	}
-
-	data, dataFound := jobsdoc.Find(".js-job-list-wrapper").Attr("data-props")
-	if !dataFound {
-		return "", "", errNoDataAttributeOnNode
-	}
-
-	return data, link, nil
-}
-
-func (client JobsClient) parseData(data string) ([]rawJobsEntry, error) {
-	var results rawJobsResponse
-
-	err := json.Unmarshal([]byte(data), &results)
-	if err != nil {
-		return nil, fmt.Errorf("can't parse data: %w", err)
-	}
-
-	return results.Jobs, nil
+	Locale     string
+	HTTPClient *http.Client `json:"-"` // If nil, requests time out after 30 seconds.
 }
 
 func (client JobsClient) GetItems() ([]JobsEntry, error) {
-	data, link, err := client.loadData()
+	link, err := pageLink(client.HTTPClient, client.Locale, ".careers__cta")
 	if err != nil {
 		return nil, err
 	}
 
-	items, err := client.parseData(data)
+	body, err := utils.OpenHTML(client.HTTPClient, link)
 	if err != nil {
+		return nil, fmt.Errorf("can't load jobs: %w", err)
+	}
+	defer body.Close()
+
+	return client.parseJobs(body, link)
+}
+
+func (client JobsClient) parseJobs(body io.Reader, link string) ([]JobsEntry, error) {
+	var response rawJobsResponse
+	if err := readWidget(body, "js-job-list-wrapper", &response); err != nil {
 		return nil, err
 	}
 
-	results := make([]JobsEntry, len(items))
+	if response.Jobs == nil {
+		return nil, fmt.Errorf("missing jobs array in jobs response")
+	}
 
-	for i, entry := range items {
-		url := fmt.Sprintf("https://www.riotgames.com/%s/%s", client.Locale, utils.TrimSlashes(entry.URL))
+	results := make([]JobsEntry, len(response.Jobs))
+	for i, entry := range response.Jobs {
+		path := strings.TrimPrefix(entry.URL, riotURL+"/")
+		path = strings.TrimPrefix(utils.TrimSlashes(path), client.Locale+"/")
+		if !strings.HasPrefix(path, "j/") || len(path) <= len("j/") || strings.TrimSpace(entry.Title) == "" {
+			return nil, fmt.Errorf("invalid job at index %d: %q", i, entry.URL)
+		}
+		if _, err := utils.ParseArticleLink(path, riotHost, client.Locale); err != nil {
+			return nil, fmt.Errorf("invalid job at index %d: %w", i, err)
+		}
+
+		url := riotURL + "/" + client.Locale + "/" + path
 		uid := uuid.NewMD5(uuid.NameSpaceURL, []byte(url)).String()
 
 		results[i] = JobsEntry{

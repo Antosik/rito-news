@@ -21,6 +21,10 @@ func Example_RiotGamesNews(locale string, count int) {
 }
 
 func Example_RiotGamesJobs(locale string, count int) {
+	if count <= 0 {
+		return
+	}
+
 	client := riotgames.JobsClient{Locale: locale}
 
 	entries, err := client.GetItems()
@@ -29,7 +33,7 @@ func Example_RiotGamesJobs(locale string, count int) {
 		return
 	}
 
-	for _, entry := range entries[:count] {
+	for _, entry := range entries[:min(count, len(entries))] {
 		fmt.Println(entry)
 	}
 }
