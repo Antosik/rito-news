@@ -99,7 +99,14 @@ func (client NewsClient) parseNews(r io.Reader, count int) ([]NewsEntry, error) 
 		if !article.valid() {
 			return nil, fmt.Errorf("%w %q", errInvalidArticle, article.Path)
 		}
-		if err := utils.ValidateArticleLink("", article.Path, riotHost, client.Locale); err != nil {
+
+		// Escape spaces only for validation. Published IDs depend on the original URL.
+		path, suffix := article.Path, ""
+		if i := strings.IndexAny(path, "?#"); i >= 0 {
+			path, suffix = path[:i], path[i:]
+		}
+		path = strings.ReplaceAll(path, " ", "%20") + suffix
+		if err := utils.ValidateArticleLink("", path, riotHost, client.Locale); err != nil {
 			return nil, fmt.Errorf("news article %q: %w", article.Title, err)
 		}
 

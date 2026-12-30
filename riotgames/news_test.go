@@ -3,6 +3,8 @@ package riotgames
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"slices"
@@ -94,6 +96,33 @@ func TestNewsArchiveWithoutFeaturedArticle(t *testing.T) {
 	}
 }
 
+func TestNewsPreservesSpacesInPublishedURLs(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ locale, path, uid string }{
+		{
+			locale: "tr",
+			path:   `/haberler/VALORANT'ın yeni yılı için sahne hazır.`,
+			uid:    "10561d0a-88a6-32fa-95ae-3c75dd80a9f0",
+		},
+		{
+			locale: "vi",
+			path:   `/news/Hãy xem bài hát chủ đề và video âm nhạc Champions 2025: "Last Shot" do templuv và 347aidan thể hiện.`,
+			uid:    "bc40aee9-44eb-3b1d-b4b0-51eff5dec1ff",
+		},
+	} {
+		props := fmt.Sprintf(`{"articles":[{
+			"shortHeadline":"Title","displayDate":"2026-01-06T14:15:00Z","__fullUrlPath":%q
+		}]}`, tt.path)
+		page := `<div class="js-newsfeed-wrapper" data-props="` + html.EscapeString(props) + `"></div>`
+		items, err := (NewsClient{Locale: tt.locale}).parseNews(strings.NewReader(page), 1)
+		if err != nil || len(items) != 1 || items[0].URL != "https://www.riotgames.com/"+tt.locale+tt.path ||
+			items[0].UID != tt.uid {
+			t.Errorf("%s: got %v, %v", tt.locale, items, err)
+		}
+	}
+}
+
 func TestInvalidNewsArchive(t *testing.T) {
 	t.Parallel()
 
@@ -103,6 +132,9 @@ func TestInvalidNewsArchive(t *testing.T) {
 		`<div class="js-newsfeed-wrapper" data-props='{"articles":null}'></div>`,
 		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{}]}'></div>`,
 		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{"__fullUrlPath":"/news/story"}]}'></div>`,
+		`<div class="js-newsfeed-wrapper" data-props='{"articles":[{
+			"shortHeadline":"Title","displayDate":"2026-01-06T14:15:00Z","__fullUrlPath":"/news/story?q=bad query"
+		}]}'></div>`,
 	} {
 		if _, err := (NewsClient{Locale: "en"}).parseNews(strings.NewReader(page), 10); err == nil {
 			t.Errorf("accepted invalid page: %s", page)
