@@ -83,9 +83,16 @@ func LoadEsportsArticles(client *http.Client, host, game, locale string, count i
 		if article.ExternalURL == "" && strings.TrimSpace(article.Path.Current) == "" {
 			continue
 		}
-		if err := ValidateArticleLink(article.ExternalURL, article.Path.Current, host, locale); err != nil {
+
+		// Some Riot slugs end in spaces. Keep them in the published URL and UID.
+		path := article.Path.Current
+		if !strings.ContainsAny(path, "?#") {
+			path = strings.TrimRight(path, " ")
+		}
+		if err := ValidateArticleLink(article.ExternalURL, path, host, locale); err != nil {
 			return nil, fmt.Errorf("esports article %q: %w", article.ExternalTitle, err)
 		}
+
 		items = append(items, article)
 		if len(items) == count {
 			break
